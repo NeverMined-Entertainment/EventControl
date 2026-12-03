@@ -5,6 +5,9 @@
 # Gap between consecutive events.
 interval: 30m
 
+# Optional Invest route overriding invest.route in config.yml (set to '' to disable for this queue).
+#invest-route: voting
+
 # How long before its start time the head slot must be fully prepared.
 prepare-lead: 5m
 

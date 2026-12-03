@@ -16,6 +16,7 @@ import me.wyne.wutils.json.JsonRegistry
 import org.bukkit.configuration.ConfigurationSection
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.roundToLong
 
 /**
  * Owns the live queues and reconciles them against the configured definitions.
@@ -31,7 +32,8 @@ class QueueService @Inject constructor(
     plugin: EventControl,
     private val registries: Registries,
     private val definitions: EventDefinitionProvider,
-    private val queues: QueueProvider
+    private val queues: QueueProvider,
+    private val invest: InvestModifier
 ) : Loadable, Terminable {
 
     /** Resumable timelines, keyed by queue, written on disable and on reload. */
@@ -75,8 +77,24 @@ class QueueService @Inject constructor(
                     "registered sources: ${registries.queueSources().keys()}"
         }
         val source: QueueSource = factory.create(definition.sourceKey, definition.sourceConfig)
-        val queue = EventQueue(definition, source) { candidatesOf(definition) }
+        val queue = EventQueue(definition, source, { effectiveInterval(definition) }) { candidatesOf(definition) }
         live[definition.key] = queue
+    }
+
+    fun onRouteChanged(routeKey: String) {
+        live.values.forEach { queue ->
+            if (routeFor(queue.definition) == routeKey) queue.onIntervalChanged()
+        }
+    }
+
+    private fun routeFor(definition: QueueDefinition): String? =
+        (definition.investRoute ?: invest.route).takeIf { it.isNotBlank() }
+
+    private fun effectiveInterval(definition: QueueDefinition): Duration {
+        val route = routeFor(definition) ?: return definition.interval
+        val multiplier = invest.multiplier(route)
+        val millis = (definition.interval.toMillis() * multiplier).roundToLong().coerceAtLeast(1000L)
+        return Duration.ofMillis(millis)
     }
 
     private fun candidatesOf(definition: QueueDefinition): List<EventDefinition> =

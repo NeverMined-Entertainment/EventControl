@@ -19,7 +19,8 @@ data class QueueDefinition(
     val sourceKey: String,
     val sourceConfig: ConfigurationSection,
     val eventKeys: List<String>,
-    val autoStart: Boolean
+    val autoStart: Boolean,
+    val investRoute: String? = null
 ) {
 
     object Factory : GenericFactory<QueueDefinition> {
@@ -46,7 +47,8 @@ data class QueueDefinition(
                 sourceKey = section.getString("source", "weighted-random")!!,
                 sourceConfig = section,
                 eventKeys = events,
-                autoStart = section.getBoolean("auto-start", true)
+                autoStart = section.getBoolean("auto-start", true),
+                investRoute = section.getString("invest-route")
             )
         }
     }

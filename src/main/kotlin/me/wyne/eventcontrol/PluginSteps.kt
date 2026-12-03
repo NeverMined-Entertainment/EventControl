@@ -25,6 +25,7 @@ import me.wyne.eventcontrol.EventControl.Companion.logger
 import me.wyne.eventcontrol.api.EventControlApi
 import me.wyne.eventcontrol.module.CommandModule
 import me.wyne.eventcontrol.module.EventModule
+import me.wyne.eventcontrol.module.InvestModule
 import me.wyne.eventcontrol.module.QueueModule
 import me.wyne.eventcontrol.module.RegistryModule
 import me.wyne.eventcontrol.registry.EventControlProviderImpl
@@ -83,6 +84,7 @@ object InitializeInjector : PluginStep<EventControl> {
                 PluginModule(plugin),
                 RegistryModule,
                 EventModule,
+                InvestModule,
                 QueueModule,
                 PlaceholderModule,
                 CommandModule

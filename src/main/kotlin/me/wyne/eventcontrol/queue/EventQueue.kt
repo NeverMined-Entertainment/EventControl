@@ -53,6 +53,7 @@ import java.util.concurrent.Executor
 class EventQueue(
     val definition: QueueDefinition,
     private val source: QueueSource,
+    private val intervalProvider: () -> Duration = { definition.interval },
     private val candidates: () -> List<EventDefinition>
 ) : QueueView, Terminable {
 
@@ -67,10 +68,11 @@ class EventQueue(
      * time stays put instead of being recomputed against a moving `now`.
      */
     private var nextAvailable: Instant? = null
+    private var lastEndedAt: Instant? = null
 
     override fun getKey(): String = definition.key
 
-    override fun getInterval(): Duration = definition.interval
+    override fun getInterval(): Duration = intervalProvider()
 
     override fun getPrepareLead(): Duration = definition.prepareLead
 
@@ -110,6 +112,7 @@ class EventQueue(
         tickTask = null
         endActive()
         nextAvailable = null
+        lastEndedAt = null
         EventControl.logger.info("Queue '{}' stopped", definition.key)
         call(QueueRunningChangeEvent(this, false))
     }
@@ -123,6 +126,7 @@ class EventQueue(
         } else {
             discard(slot)
             val now = Instant.now()
+            lastEndedAt = null
             nextAvailable = now.plus(definition.prepareLead)
             rescheduleFrom(now)
         }
@@ -244,13 +248,25 @@ class EventQueue(
             nextAvailable = cursor
         }
 
+        val interval = intervalProvider()
         slots.forEach { slot ->
             if (slot.state == SlotState.PLANNED && slot.startAt != cursor)
                 slot.reschedule(cursor)
             val cooldown = slot.definition?.cooldown ?: Duration.ZERO
-            cursor = maxOf(slot.estimatedEndAt(definition.interval), now)
-                .plus(maxOf(definition.interval, cooldown))
+            cursor = maxOf(slot.estimatedEndAt(interval), now)
+                .plus(maxOf(interval, cooldown))
         }
+    }
+
+    fun onIntervalChanged() {
+        if (!running) return
+        val now = Instant.now()
+        val endedAt = lastEndedAt
+        val head = slots.firstOrNull()
+        if (endedAt != null && runningSlot() == null && (head == null || head.state == SlotState.PLANNED)) {
+            nextAvailable = endedAt.plus(intervalProvider())
+        }
+        rescheduleFrom(now)
     }
 
     /**
@@ -341,7 +357,8 @@ class EventQueue(
         slots.remove(slot)
 
         val now = Instant.now()
-        nextAvailable = now.plus(definition.interval)
+        lastEndedAt = now
+        nextAvailable = now.plus(intervalProvider())
         rescheduleFrom(now)
     }
 
