@@ -11,6 +11,7 @@ import me.wyne.wutils.common.loadable.Loadable
 import me.wyne.wutils.common.loadable.LoadableMeta
 import me.wyne.wutils.common.loadable.Loader
 import me.wyne.wutils.common.terminable.Terminable
+import me.wyne.wutils.config.Config
 import me.wyne.wutils.config.ConfigEntry
 import me.wyne.wutils.config.configurables.InteractionConfigurable
 import me.wyne.wutils.config.configurables.InteractionListConfigurable
@@ -60,6 +61,7 @@ class QueueService @Inject constructor(
     init {
         Loader.global.registerLoadable(this)
         JsonRegistry.global.registerObject(this)
+        Config.global.registerConfigObject(this)
         plugin.bind(this)
     }
 
