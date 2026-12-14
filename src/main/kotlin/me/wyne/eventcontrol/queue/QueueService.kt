@@ -11,6 +11,10 @@ import me.wyne.wutils.common.loadable.Loadable
 import me.wyne.wutils.common.loadable.LoadableMeta
 import me.wyne.wutils.common.loadable.Loader
 import me.wyne.wutils.common.terminable.Terminable
+import me.wyne.wutils.config.ConfigEntry
+import me.wyne.wutils.config.configurables.InteractionConfigurable
+import me.wyne.wutils.config.configurables.InteractionListConfigurable
+import me.wyne.wutils.config.configurables.interaction.attribute.PlayerCommandAttribute
 import me.wyne.wutils.json.JSON
 import me.wyne.wutils.json.JsonRegistry
 import org.bukkit.configuration.ConfigurationSection
@@ -39,6 +43,17 @@ class QueueService @Inject constructor(
     /** Resumable timelines, keyed by queue, written on disable and on reload. */
     @JSON(path = "data/queues.json")
     private var persisted: MutableMap<String, MutableList<PersistedSlot>> = mutableMapOf()
+
+    @ConfigEntry(section = "queues")
+    val prioritizedQueue = "main"
+
+    @ConfigEntry(section = "queues")
+    val emptyEventInteraction = InteractionListConfigurable(
+        InteractionConfigurable(InteractionConfigurable.builder()
+                .with(PlayerCommandAttribute(listOf("vote")))
+                .buildImmutable()
+        )
+    )
 
     private val live = linkedMapOf<String, EventQueue>()
 

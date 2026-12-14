@@ -144,35 +144,37 @@ class UpcomingCommand(private val queues: QueueService) : SubCommand("upcoming")
 
     companion object {
         fun show(sender: CommandSender, queues: QueueService) {
-            val running = queues.all.filter { it.isRunning }
-            if (running.isEmpty()) {
+            val prioritized = queues[queues.prioritizedQueue]
+            var running = prioritized
+            if (prioritized == null)
+                running = queues.all.firstOrNull { it.isRunning }
+            if (running == null) {
                 sender.placeholderComponent("info-no-queues").sendMessage(sender)
                 return
             }
-            running.forEach { queue ->
-                val isActive = queue.activeSlot?.prepared?.let { prepared ->
-                    sender.placeholderComponent(
-                        "info-event-active",
-                        "event" replace prepared.definition.key,
-                        "ends-in" replace millisUntil(prepared.endAt),
-                        "position" replace position(prepared.location)
-                    ).sendMessage(sender)
-                    true
-                }
-                if (isActive == true) return@forEach
-                queue.upcoming
-                    .filter { it.state != SlotState.RUNNING }
-                    .take(1)
-                    .forEach { slot ->
-                        val definition = slot.definition ?: return@forEach
-                        sender.placeholderComponent(
-                            "info-event-upcoming",
-                            "event" replace definition.key,
-                            "starts-in" replace millisUntil(slot.startAt),
-                            "position" replace position(slot.prepared?.location)
-                        ).sendMessage(sender)
-                    }
+            val isActive = running.activeSlot?.prepared?.let { prepared ->
+                sender.placeholderComponent(
+                    "info-event-active",
+                    "event" replace prepared.definition.key,
+                    "ends-in" replace millisUntil(prepared.endAt),
+                    "position" replace position(prepared.location)
+                ).sendMessage(sender)
+                true
             }
+            if (isActive == true) return
+            val upcoming = running.upcoming
+                .firstOrNull { it.state != SlotState.RUNNING }
+            val definition = upcoming?.definition
+            if (upcoming == null || definition == null) {
+                queues.emptyEventInteraction.send(sender)
+                return
+            }
+            sender.placeholderComponent(
+                "info-event-upcoming",
+                "event" replace definition.key,
+                "starts-in" replace millisUntil(upcoming.startAt),
+                "position" replace position(upcoming.prepared?.location)
+            ).sendMessage(sender)
         }
     }
 }
