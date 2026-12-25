@@ -27,6 +27,12 @@ public interface QueueSlot {
     /** When this slot is due to start. */
     @NotNull Instant getStartAt();
 
+    /** When this slot is due to end, if prepared or running. */
+    default @Nullable Instant getEndAt() {
+        PreparedEvent prepared = getPrepared();
+        return prepared != null ? prepared.getEndAt() : null;
+    }
+
     /** Non-null from {@link SlotState#PREPARED} until the slot is terminal. */
     @Nullable PreparedEvent getPrepared();
 

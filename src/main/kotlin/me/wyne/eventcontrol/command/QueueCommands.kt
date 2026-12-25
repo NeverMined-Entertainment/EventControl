@@ -150,11 +150,13 @@ class UpcomingCommand(private val queues: QueueService) : SubCommand("upcoming")
                 return
             }
             running.forEach { queue ->
-                queue.activeSlot?.prepared?.let { prepared ->
+                queue.activeSlot?.let { activeSlot ->
+                    val prepared = activeSlot.prepared ?: return@let
+                    val endAt = activeSlot.endAt ?: prepared.endAt
                     sender.placeholderComponent(
                         "info-event-active",
                         "event" replace prepared.definition.key,
-                        "ends-in" replace millisUntil(prepared.endAt),
+                        "ends-in" replace millisUntil(endAt),
                         "position" replace position(prepared.location)
                     ).sendMessage(sender)
                 }

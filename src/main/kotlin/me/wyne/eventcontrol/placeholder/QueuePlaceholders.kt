@@ -127,7 +127,7 @@ class QueuePlaceholders @Inject constructor(
             "requester" -> slot.requester ?: ""
             "prepared" -> (prepared != null).toString()
             "in", "starts-in" -> millisUntil(slot.startAt)
-            "ends-in" -> prepared?.let { millisUntil(it.endAt) } ?: ""
+            "ends-in" -> slot.endAt?.let(::millisUntil) ?: ""
             "duration" -> definition?.duration?.toMillis()?.toString() ?: ""
             "x" -> prepared?.location?.blockX?.toString() ?: ""
             "y" -> prepared?.location?.blockY?.toString() ?: ""
