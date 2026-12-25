@@ -11,6 +11,7 @@ import me.wyne.eventcontrol.api.queue.QueueSlot
 import me.wyne.eventcontrol.api.queue.QueueSource
 import me.wyne.eventcontrol.api.queue.QueueView
 import me.wyne.eventcontrol.api.queue.SlotOrigin
+import me.wyne.eventcontrol.api.queue.SlotSelection
 import me.wyne.eventcontrol.api.queue.SlotState
 import me.wyne.eventcontrol.event.EventContextImpl
 import me.wyne.wutils.common.scheduler.Schedulers
@@ -89,6 +90,12 @@ class EventQueue(
 
     override fun getCandidates(): List<EventDefinition> = candidates()
 
+    fun selectionLead(): Duration =
+        source.getSelectionLead(this).takeIf { !it.isNegative } ?: Duration.ZERO
+
+    fun minimumLead(): Duration =
+        maxOf(definition.prepareLead, selectionLead())
+
     //region Control
 
     fun start() {
@@ -96,7 +103,7 @@ class EventQueue(
         running = true
         // A restore may already have anchored the timeline; only a queue with
         // nothing resumed starts counting from now.
-        if (nextAvailable == null) nextAvailable = Instant.now().plus(definition.prepareLead)
+        if (nextAvailable == null) nextAvailable = Instant.now().plus(minimumLead())
         // load() restarts this task, so it must always stop the previous one
         // first or a reload doubles the tick.
         tickTask?.stop()
@@ -126,8 +133,7 @@ class EventQueue(
         } else {
             discard(slot)
             val now = Instant.now()
-            lastEndedAt = null
-            nextAvailable = now.plus(definition.prepareLead)
+            nextAvailable = now.plus(minimumLead())
             rescheduleFrom(now)
         }
         return skipped
@@ -143,8 +149,10 @@ class EventQueue(
 
         // Anything already prepared was resolved against a start time the
         // owning plugin may already have shown, so it is discarded rather than
-        // silently shifted.
-        slots.filter { it.state == SlotState.PREPARED }.forEach(::discard)
+        // silently shifted. Active source selections (such as an open poll) are
+        // abandoned for the same reason.
+        slots.filter { it.state == SlotState.PREPARED || (it.state == SlotState.PLANNED && it.pendingSource) }
+            .forEach(::discard)
 
         val insertAt = slots.indexOfFirst { it.state == SlotState.PLANNED || it.state == SlotState.PREPARING }
         if (insertAt < 0) slots.add(slot) else slots.add(insertAt, slot)
@@ -162,8 +170,9 @@ class EventQueue(
         val now = Instant.now()
 
         endFinished(now)
-        plan(now)
+        ensureLookahead(now)
         rescheduleFrom(now)
+        askSources()
         prepare(now)
         launch(now)
     }
@@ -180,20 +189,18 @@ class EventQueue(
 
     private fun endFinished(now: Instant) {
         val slot = runningSlot() ?: return
-        val prepared = slot.prepared ?: return
-        if (now >= prepared.endAt) endActive()
+        val endAt = slot.endAt ?: return
+        if (now >= endAt) endActive()
     }
 
-    /**
-     * Keeps `lookahead` slots planned, asking the source to fill the empty ones.
-     * A new slot is appended with a placeholder time; `rescheduleFrom` runs
-     * later in the same tick and assigns the real one before anything reads it.
-     */
-    private fun plan(now: Instant) {
+    private fun ensureLookahead(now: Instant) {
         while (slots.size < definition.lookahead) {
             slots.add(QueueSlotImpl(SlotOrigin.SCHEDULED, null, now))
         }
-        slots.forEach { slot ->
+    }
+
+    private fun askSources() {
+        slots.toList().forEach { slot ->
             if (slot.state == SlotState.PLANNED && slot.definition == null) ask(slot)
         }
     }
@@ -201,27 +208,78 @@ class EventQueue(
     private fun ask(slot: QueueSlotImpl) {
         if (slot.pendingSource) return
         slot.pendingSource = true
-        runCatching { source.nextFor(this, slot) }
+        val future = runCatching { source.selectFor(this, slot) }
             .onFailure {
                 slot.pendingSource = false
                 EventControl.logger.error("Source '{}' failed for queue '{}'", definition.sourceKey, definition.key, it)
             }
-            .getOrNull()
-            ?.whenComplete { chosen, failure ->
-                Schedulers.sync().run {
+            .getOrNull() ?: return
+
+        if (future.isDone) {
+            slot.pendingSource = false
+            val outcome = runCatching { future.join() }
+            handleSelection(slot, outcome.getOrNull(), outcome.exceptionOrNull())
+        } else {
+            future.whenComplete { selection, failure ->
+                if (Bukkit.isPrimaryThread()) {
                     slot.pendingSource = false
-                    when {
-                        slot.state.isTerminal -> Unit
-                        failure != null -> EventControl.logger.error(
-                            "Source '{}' failed for queue '{}'", definition.sourceKey, definition.key, failure
-                        )
-                        chosen == null -> EventControl.logger.debug(
-                            "Source '{}' had nothing to run for queue '{}'", definition.sourceKey, definition.key
-                        )
-                        else -> assign(slot, chosen)
+                    handleSelection(slot, selection, failure)
+                } else {
+                    Schedulers.sync().run {
+                        slot.pendingSource = false
+                        handleSelection(slot, selection, failure)
                     }
                 }
             }
+        }
+    }
+
+    private fun handleSelection(slot: QueueSlotImpl, selection: SlotSelection?, failure: Throwable?) {
+        when {
+            slot.state.isTerminal -> releaseSelection(selection)
+            failure != null -> EventControl.logger.error(
+                "Source '{}' failed for queue '{}'", definition.sourceKey, definition.key, failure
+            )
+            selection == null -> EventControl.logger.debug(
+                "Source '{}' had nothing to run for queue '{}'", definition.sourceKey, definition.key
+            )
+            else -> applySelection(slot, selection)
+        }
+    }
+
+    private fun releaseSelection(selection: SlotSelection?) {
+        if (selection == null) return
+        selection.cancelPreparation?.run()
+        selection.preparation?.whenComplete { prepared, _ ->
+            if (prepared != null) Schedulers.sync().run { prepared.release() }
+        }
+    }
+
+    private fun applySelection(slot: QueueSlotImpl, selection: SlotSelection) {
+        val chosen = selection.definition
+        assign(slot, chosen)
+
+        val preparation = selection.preparation ?: return
+        val targetStart = Instant.now().plus(definition.prepareLead)
+        if (targetStart.isBefore(slot.startAt)) {
+            slot.reschedule(targetStart)
+        }
+
+        transition(slot) { slot.markPreparing() }
+        selection.cancelPreparation?.let { cancel -> slot.onCancel(cancel) }
+
+        if (preparation.isDone) {
+            val outcome = runCatching { preparation.join() }
+            settle(slot, chosen, outcome.getOrNull(), outcome.exceptionOrNull())
+            if (running) launch(Instant.now())
+        } else {
+            preparation.whenComplete { prepared, prepFailure ->
+                Schedulers.sync().run {
+                    settle(slot, chosen, prepared, prepFailure)
+                    if (running) launch(Instant.now())
+                }
+            }
+        }
     }
 
     /**
@@ -237,24 +295,29 @@ class EventQueue(
      * real duration is known instead of keeping the guess forever.
      */
     private fun rescheduleFrom(now: Instant) {
-        val earliest = now.plus(definition.prepareLead)
+        val lead = selectionLead()
+        val head = slots.firstOrNull()
+        val headLead = if (head != null && head.definition != null) definition.prepareLead else minimumLead()
+        val earliest = now.plus(headLead)
         var cursor = nextAvailable ?: earliest
 
         // Nothing can start sooner than it can be prepared. Writing the clamp
         // back to the anchor keeps it from being reapplied against a later
-        // `now` on every tick, which would push the head away forever.
-        if (runningSlot() == null && cursor.isBefore(earliest)) {
+        // `now` on every tick, which would push the head away forever. Do not
+        // push a slot whose source selection is already in flight.
+        val headLocked = head != null && (head.state != SlotState.PLANNED || head.pendingSource)
+        if (runningSlot() == null && !headLocked && cursor.isBefore(earliest)) {
             cursor = earliest
             nextAvailable = cursor
         }
 
-        val interval = intervalProvider()
         slots.forEach { slot ->
-            if (slot.state == SlotState.PLANNED && slot.startAt != cursor)
+            if (slot.state == SlotState.PLANNED && !slot.pendingSource && slot.startAt != cursor)
                 slot.reschedule(cursor)
             val cooldown = slot.definition?.cooldown ?: Duration.ZERO
-            cursor = maxOf(slot.estimatedEndAt(interval), now)
-                .plus(maxOf(interval, cooldown))
+            cursor = maxOf(slot.estimatedEndAt(definition.interval), now)
+                .plus(maxOf(definition.interval, cooldown))
+                .plus(lead)
         }
     }
 
@@ -327,9 +390,14 @@ class EventQueue(
         if (now.isBefore(slot.startAt)) return
 
         val context = EventContextImpl(this, slot, prepared.location) { endActive() }
+        val effectiveEndAt = if (now.isBefore(prepared.startAt)) {
+            now.plus(Duration.between(prepared.startAt, prepared.endAt))
+        } else {
+            prepared.endAt
+        }
         runCatching { prepared.start(context) }
             .onSuccess { active ->
-                transition(slot) { slot.markRunning(active) }
+                transition(slot) { slot.markRunning(active, effectiveEndAt) }
                 activeContext = context
                 EventControl.logger.info(
                     "Queue '{}' started event '{}'", definition.key, prepared.definition.key
@@ -357,8 +425,7 @@ class EventQueue(
         slots.remove(slot)
 
         val now = Instant.now()
-        lastEndedAt = now
-        nextAvailable = now.plus(intervalProvider())
+        nextAvailable = now.plus(definition.interval).plus(selectionLead())
         rescheduleFrom(now)
     }
 

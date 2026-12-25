@@ -19,6 +19,7 @@ class QueueSlotImpl(
     private var definition: EventDefinition? = null
     private var prepared: PreparedEvent? = null
     private var active: ActiveEvent? = null
+    private var runningEndAt: Instant? = null
 
     /** Set while preparation is in flight; polled by the type through its context. */
     var cancelled = false
@@ -34,6 +35,7 @@ class QueueSlotImpl(
     override fun getRequester(): String? = requester
     override fun getDefinition(): EventDefinition? = definition
     override fun getStartAt(): Instant = startAt
+    override fun getEndAt(): Instant? = runningEndAt ?: prepared?.endAt
     override fun getPrepared(): PreparedEvent? = prepared
     override fun getActive(): ActiveEvent? = active
 
@@ -61,13 +63,15 @@ class QueueSlotImpl(
         state = SlotState.PREPARED
     }
 
-    fun markRunning(active: ActiveEvent) {
+    fun markRunning(active: ActiveEvent, endAt: Instant? = null) {
         this.active = active
+        this.runningEndAt = endAt
         state = SlotState.RUNNING
     }
 
     fun markFinished() {
         active = null
+        runningEndAt = null
         state = SlotState.FINISHED
     }
 
@@ -84,6 +88,7 @@ class QueueSlotImpl(
         prepared?.release()
         prepared = null
         active = null
+        runningEndAt = null
     }
 
     fun onCancel(callback: Runnable) {

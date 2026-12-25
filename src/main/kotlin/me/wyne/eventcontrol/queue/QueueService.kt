@@ -153,7 +153,7 @@ class QueueService @Inject constructor(
     private fun restore(queue: EventQueue) {
         val saved = persisted[queue.key]?.takeIf { it.isNotEmpty() } ?: return
         val now = Instant.now()
-        val earliest = now.plus(queue.definition.prepareLead)
+        val earliest = now.plus(queue.minimumLead())
         val head = Instant.ofEpochMilli(saved.minOf { it.startAtEpochMilli })
         val shift = if (head.isBefore(earliest)) Duration.between(head, earliest) else Duration.ZERO
 
