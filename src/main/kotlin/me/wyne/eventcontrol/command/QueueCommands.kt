@@ -152,11 +152,13 @@ class UpcomingCommand(private val queues: QueueService) : SubCommand("upcoming")
                 sender.placeholderComponent("info-no-queues").sendMessage(sender)
                 return
             }
-            val isActive = running.activeSlot?.prepared?.let { prepared ->
+            val isActive = running.activeSlot?.let { activeSlot ->
+                val prepared = activeSlot.prepared ?: return@let false
+                val endAt = activeSlot.endAt ?: prepared.endAt
                 sender.placeholderComponent(
                     "info-event-active",
                     "event" replace prepared.definition.key,
-                    "ends-in" replace millisUntil(prepared.endAt),
+                    "ends-in" replace millisUntil(endAt),
                     "position" replace position(prepared.location)
                 ).sendMessage(sender)
                 true
