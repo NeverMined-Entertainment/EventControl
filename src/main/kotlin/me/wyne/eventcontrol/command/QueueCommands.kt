@@ -166,6 +166,13 @@ class UpcomingCommand(private val queues: QueueService) : SubCommand("upcoming")
                 .firstOrNull { it.state != SlotState.RUNNING }
             val definition = upcoming?.definition
             if (upcoming == null || definition == null) {
+                if (upcoming != null && !running.isPendingSource(upcoming) && !running.sourceLead.isZero && !running.sourceLead.isNegative) {
+                    sender.placeholderComponent(
+                        "info-poll-upcoming",
+                        "poll-in" replace millisUntil(running.pollOpensAt(upcoming))
+                    ).sendMessage(sender)
+                    return
+                }
                 queues.emptyEventInteraction.send(sender)
                 return
             }
@@ -173,7 +180,7 @@ class UpcomingCommand(private val queues: QueueService) : SubCommand("upcoming")
                 "info-event-upcoming",
                 "event" replace definition.key,
                 "starts-in" replace millisUntil(upcoming.startAt),
-                "position" replace position(upcoming.prepared?.location)
+                "position" replace "-"
             ).sendMessage(sender)
         }
     }

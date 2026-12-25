@@ -8,6 +8,7 @@ import me.wyne.eventcontrol.api.queue.QueueSlot
 import me.wyne.eventcontrol.api.queue.QueueView
 import me.wyne.eventcontrol.api.queue.SlotState
 import me.wyne.eventcontrol.event.EventDefinitionProvider
+import me.wyne.eventcontrol.queue.EventQueue
 import me.wyne.eventcontrol.queue.QueueService
 import me.wyne.wutils.common.Args
 import me.wyne.wutils.i18n.kotlin.placeholderComponent
@@ -89,6 +90,14 @@ class QueuePlaceholders @Inject constructor(
         "upcoming" -> queue.upcoming.size.toString()
         "lookahead" -> queue.lookahead.toString()
         "interval" -> queue.interval.toMillis().toString()
+        "poll-in" -> {
+            val eventQueue = queue as? EventQueue ?: return ""
+            val upcoming = pending(queue).firstOrNull() ?: return ""
+            if (upcoming.definition != null || eventQueue.isPendingSource(upcoming) ||
+                eventQueue.sourceLead.isZero || eventQueue.sourceLead.isNegative
+            ) return "0"
+            millisUntil(eventQueue.pollOpensAt(upcoming))
+        }
         else -> null
     }
 

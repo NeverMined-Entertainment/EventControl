@@ -15,6 +15,7 @@ data class QueueDefinition(
     val key: String,
     val interval: Duration,
     val prepareLead: Duration,
+    val sourceLead: Duration,
     val lookahead: Int,
     val sourceKey: String,
     val sourceConfig: ConfigurationSection,
@@ -38,13 +39,22 @@ data class QueueDefinition(
 
             val interval = Durations.read(section, "interval", Duration.ofMinutes(30))
             val prepareLead = Durations.read(section, "prepare-lead", Duration.ofMinutes(5))
+            val sourceKey = section.getString("source", "weighted-random")!!
+            val sourceLead = if (section.contains("source-lead")) {
+                Durations.read(section, "source-lead", Duration.ZERO)
+            } else if (sourceKey == "poll") {
+                Durations.read(section, "poll-window", Duration.ofMinutes(2)).plus(prepareLead)
+            } else {
+                Duration.ZERO
+            }
 
             return QueueDefinition(
                 key = key,
                 interval = interval,
                 prepareLead = prepareLead,
+                sourceLead = sourceLead,
                 lookahead = lookahead,
-                sourceKey = section.getString("source", "weighted-random")!!,
+                sourceKey = sourceKey,
                 sourceConfig = section,
                 eventKeys = events,
                 autoStart = section.getBoolean("auto-start", true),

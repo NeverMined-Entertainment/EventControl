@@ -2,15 +2,17 @@ pluginManagement {
     repositories {
         gradlePluginPortal()
         mavenCentral()
-        maven {
-            url = uri("https://git.bigteam.pw/api/v4/groups/35/-/packages/maven")
-            name = "GitLab"
-            credentials(HttpHeaderCredentials::class) {
-                name = "Deploy-Token"
-                value = providers.gradleProperty("gitLabPrivateToken").orNull
-            }
-            authentication {
-                create("header", HttpHeaderAuthentication::class)
+        providers.gradleProperty("gitLabPrivateToken").orNull?.takeIf { it.isNotBlank() }?.let { token ->
+            maven {
+                url = uri("https://git.bigteam.pw/api/v4/groups/35/-/packages/maven")
+                name = "GitLab"
+                credentials(HttpHeaderCredentials::class) {
+                    name = "Deploy-Token"
+                    value = token
+                }
+                authentication {
+                    create("header", HttpHeaderAuthentication::class)
+                }
             }
         }
         maven {
@@ -38,15 +40,17 @@ dependencyResolutionManagement {
         maven {
             url = uri("https://repo.extendedclip.com/content/repositories/placeholderapi/")
         }
-        maven {
-            url = uri("https://git.bigteam.pw/api/v4/groups/35/-/packages/maven")
-            name = "GitLab"
-            credentials(HttpHeaderCredentials::class) {
-                name = "Deploy-Token"
-                value = providers.gradleProperty("gitLabPrivateToken").orNull
-            }
-            authentication {
-                create("header", HttpHeaderAuthentication::class)
+        providers.gradleProperty("gitLabPrivateToken").orNull?.takeIf { it.isNotBlank() }?.let { token ->
+            maven {
+                url = uri("https://git.bigteam.pw/api/v4/groups/35/-/packages/maven")
+                name = "GitLab"
+                credentials(HttpHeaderCredentials::class) {
+                    name = "Deploy-Token"
+                    value = token
+                }
+                authentication {
+                    create("header", HttpHeaderAuthentication::class)
+                }
             }
         }
         maven {
